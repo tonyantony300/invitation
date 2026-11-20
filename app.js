@@ -356,9 +356,23 @@ addEventListener("resize", onScroll);
    Browsers only allow sound after a tap, so it starts on the guest's first
    tap anywhere; the Sound button turns it off (remembered on this phone).  */
 var bgm = $("#bgm"), soundBtn = $("#soundBtn"), soundOn = false, fader = null;
-var GEN = C.music === "generated", FILE = C.music && !GEN;
+var GEN = C.music === "generated", FILE = C.music && !GEN, attempt = 0;
+/* iPhones mute Web Audio when the ring/silent switch is on silent. iOS 17+ lets us
+   ask for "playback" audio instead; older iOS gets the same effect by playing a
+   silent <audio> loop next to the piece (media elements ignore the switch). */
+var SESSION = !!navigator.audioSession, UNMUTE = GEN && !SESSION;
 if (FILE) bgm.src = C.music;
+if (UNMUTE) bgm.src = silence();
 if (C.music) soundBtn.hidden = false;
+function silence(){                                     /* 1 s of silent 8-bit mono WAV as a data: URL */
+  var n = 8000, b = new Uint8Array(44 + n), v = new DataView(b.buffer), s = "", i;
+  var w = function(o, t){ for (var k = 0; k < t.length; k++) b[o + k] = t.charCodeAt(k); };
+  w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true);
+  for (i = 44; i < b.length; i++) b[i] = 128;
+  for (i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+  return "data:audio/wav;base64," + btoa(s);
+}
 
 var piece = (function(){
   var ctx, master, wet, timer, next = 0, bar = 0;
@@ -407,20 +421,25 @@ var piece = (function(){
     }
   }
   return {
+    /* resolves once sound is really running; rejects if the browser didn't allow it
+       (on iOS a touch that ends a scroll isn't a tap, so the context stays suspended) */
     start: function(){
+      if (SESSION){ try{ navigator.audioSession.type = "playback"; }catch(e){} }
       if (!ctx){
-        var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
+        var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return Promise.reject();
         ctx = new AC(); master = ctx.createGain(); master.gain.value = 0;
         var comp = ctx.createDynamicsCompressor(), rv = reverb(), rvg = ctx.createGain(); wet = ctx.createGain();
         rvg.gain.value = .42; wet.gain.value = 1;
         master.connect(comp); master.connect(rv); wet.connect(rv); wet.connect(comp); rv.connect(rvg); rvg.connect(comp); comp.connect(ctx.destination);
         next = ctx.currentTime + .1;
       }
-      ctx.resume();
+      var resumed = ctx.resume();
       master.gain.cancelScheduledValues(ctx.currentTime);
       master.gain.setValueAtTime(master.gain.value, ctx.currentTime); master.gain.linearRampToValueAtTime(.55, ctx.currentTime + 2.5);
       clearInterval(timer); schedule(); timer = setInterval(schedule, 250);
-      return true;
+      /* Safari leaves resume() pending (never rejects) when not allowed, so also time out */
+      return Promise.race([resumed, new Promise(function(r){ setTimeout(r, 1000); })])
+        .then(function(){ if (ctx.state !== "running") throw new Error("suspended"); });
     },
     stop: function(){
       if (!ctx) return;
@@ -436,41 +455,76 @@ function fade(to, then){
   clearInterval(fader);
   fader = setInterval(function(){
     var v = bgm.volume + (to > bgm.volume ? .05 : -.05); v = Math.max(0, Math.min(.6, v)); bgm.volume = v;
-    if (Math.abs(v - to) < .05){ bgm.volume = to; clearInterval(fader); if (then) then(); }
+    /* iPhones ignore .volume (it always reads 1), so finish at once there instead of fading forever */
+    if (Math.abs(v - to) < .05 || Math.abs(bgm.volume - v) > .01){ bgm.volume = to; clearInterval(fader); if (then) then(); }
   }, 90);
 }
-function setSound(on){
-  if (!C.music) return;
-  soundOn = on; soundBtn.classList.toggle("on", on); soundBtn.setAttribute("aria-pressed", on);
-  try{ localStorage.setItem("invite-sound", on ? "on" : "off"); }catch(e){}
-  if (GEN){ if (on){ if (!piece.start()) setSound(false); } else piece.stop(); return; }
-  if (on){ bgm.volume = 0; var p = bgm.play(); if (p && p.catch) p.catch(function(){ setSound(false); }); fade(.6); }
-  else fade(0, function(){ bgm.pause(); });
+function showSound(on){ soundOn = on; soundBtn.classList.toggle("on", on); soundBtn.setAttribute("aria-pressed", on); }
+function remember(on){ try{ localStorage.setItem("invite-sound", on ? "on" : "off"); }catch(e){} }
+/* returns a promise: true once music is actually playing, false otherwise.
+   A failed start (no tap yet) is not remembered as "muted". */
+function setSound(on, quiet){                       /* quiet: don't light the button until it really plays */
+  if (!C.music) return Promise.resolve(false);
+  var id = ++attempt;
+  if (!quiet || !on) showSound(on);
+  if (!on){
+    remember(false);
+    if (GEN){ piece.stop(); if (UNMUTE) bgm.pause(); } else fade(0, function(){ bgm.pause(); });
+    return Promise.resolve(false);
+  }
+  var started;
+  if (GEN){
+    if (UNMUTE){ var u = bgm.play(); if (u && u.catch) u.catch(function(){}); }   /* must start inside the tap */
+    started = piece.start();
+  } else { bgm.volume = 0; started = Promise.resolve(bgm.play()); fade(.6); }
+  return started.then(function(){ if (id === attempt){ showSound(true); remember(true); } return true; }, function(){
+    if (id !== attempt) return false;                      /* a later tap already took over */
+    showSound(false); clearInterval(fader);
+    if (GEN) piece.stop();
+    bgm.pause();
+    return false;
+  });
 }
 soundBtn.addEventListener("click", function(){ setSound(!soundOn); });
-(function(){                                     /* first tap anywhere starts the music (unless muted before) */
+/* Music starts by itself where the browser allows it (some desktop browsers).
+   Phones never allow sound before a touch, so there it starts on the first tap
+   anywhere (or key press). Skipped if the guest turned it off before. */
+(function(){
   if (!C.music) return;
   var muted = false; try{ muted = localStorage.getItem("invite-sound") === "off"; }catch(e){}
   if (muted) return;
+  var EVS = ["touchend", "click", "keydown"];
+  var done = function(){ EVS.forEach(function(t){ document.removeEventListener(t, first, true); }); };
   var first = function(e){
-    document.removeEventListener("touchend", first, true); document.removeEventListener("click", first, true);
-    if (soundBtn.contains(e.target) || soundOn) return;
-    setSound(true);
+    if (soundBtn.contains(e.target)){ done(); return; }                /* the button handles it */
+    setSound(true).then(function(ok){ if (ok) done(); });             /* not allowed yet → wait for the next tap */
   };
-  document.addEventListener("touchend", first, true); document.addEventListener("click", first, true);
+  EVS.forEach(function(t){ document.addEventListener(t, first, true); });
+  setSound(true, true).then(function(ok){ if (ok) done(); });         /* try right away, silently */
 })();
 
 /* ============================ hero tilt + foil ============================ */
 var hero = $("#hero"), tilt = $("#tilt"), turn = $("#turn"), heroCard = $("#heroCard");
 var tgt = { x:0, y:0, turn:0 }, cur = { x:0, y:0, turn:0 }, input = false, heroVisible = true, base = null, tiltOn = false;
 if (reduced) hero.classList.add("static");
+var ease = function(q){ return q < .5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2; };
+/* until the guest scrolls, the card turns over and back by itself:
+   2.5 s front · 1.5 s turn · 3.5 s back · 1.5 s turn back, repeating */
+var autoTurn = !reduced, autoStart = null;
+function autoAngle(now){
+  if (autoStart == null) autoStart = now;
+  var s = ((now - autoStart) / 1000) % 9;
+  return s < 2.5 ? 0 : s < 4 ? ease((s - 2.5) / 1.5) * 180 : s < 7.5 ? 180 : (1 - ease((s - 7.5) / 1.5)) * 180;
+}
 /* scroll progress through the tall hero → 0…180° turn (front picture → back picture) */
 function heroOnScroll(){
   if (reduced) return;
   var span = hero.offsetHeight - innerHeight;
   var p = span > 0 ? Math.max(0, Math.min(1, -hero.getBoundingClientRect().top / span)) : 0;
+  if (autoTurn && p < .02) return;                                 /* still at the top: keep turning by itself */
+  autoTurn = false;                                                /* the guest scrolled: scroll drives the card from now on */
   var q = Math.max(0, Math.min(1, (p - .08) / .8));               /* hold briefly, turn, settle */
-  tgt.turn = (q < .5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2) * 180;
+  tgt.turn = ease(q) * 180;
   hero.classList.toggle("turned", p > .04);
 }
 function onOrient(e){
@@ -495,6 +549,7 @@ function startTilt(){
   (function loop(now){
     requestAnimationFrame(loop);
     if (!heroVisible) return;
+    if (autoTurn) tgt.turn = autoAngle(now);
     var x = tgt.x, y = tgt.y;
     if (!input){ x = Math.sin(now / 2600) * 3; y = Math.cos(now / 3300) * 4.5; }
     cur.x += (x - cur.x) * .08; cur.y += (y - cur.y) * .08; cur.turn += (tgt.turn - cur.turn) * .12;
@@ -512,14 +567,9 @@ function startTilt(){
   for (var i = 0; i < 24; i += 2) brand += '<path d="M-1.2 -6.5 L0 -11 L1.2 -6.5Z" transform="rotate(' + (i * 15) + ')"/>';
   $(".brand-rays").innerHTML = brand;
   if (!window.DeviceOrientationEvent || !matchMedia("(pointer:coarse)").matches || reduced) return;
-  if (typeof DeviceOrientationEvent.requestPermission === "function"){
-    /* iOS only grants motion inside a tap, so ask on the guest's first touch */
-    var ask = function(){
-      document.removeEventListener("touchend", ask);
-      DeviceOrientationEvent.requestPermission().then(function(s){ if (s === "granted") addEventListener("deviceorientation", onOrient); }).catch(function(){});
-    };
-    document.addEventListener("touchend", ask);
-  } else addEventListener("deviceorientation", onOrient);
+  /* iPhones would show a "motion & orientation access" prompt for tilt; we don't ask,
+     and the card sways gently by itself there instead. Android tilts without asking. */
+  if (typeof DeviceOrientationEvent.requestPermission !== "function") addEventListener("deviceorientation", onOrient);
 })();
 
 /* ============================ RSVP ============================

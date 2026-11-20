@@ -352,7 +352,7 @@ html[data-event="engagement"]{
   --ink-900:#2B1740; --ink-600:#6A4D78; --ochre-700:#E8590C; --sage-600:#2B9348; --teal-600:#0E8C82;
   --font-title:"Fraunces", "Cormorant Garamond", serif;
   --ease:cubic-bezier(.34,1.45,.64,1);
-  --shadow-card:0 2px 4px rgba(43,23,64,.08), 0 22px 46px -14px rgba(229,38,110,.45);
+  --shadow-card:0 3px 8px rgba(43,23,64,.16), 0 16px 32px -10px rgba(43,23,64,.34), 0 36px 72px -18px rgba(229,38,110,.6);
 }
 html[data-event="engagement"] body::before{
   background:
@@ -386,7 +386,16 @@ html[data-event="engagement"] .ev::before{ border:1.5px dashed rgba(229,38,110,.
 html[data-event="engagement"] .ev .rn{ color:var(--ochre-700) }
 html[data-event="engagement"] .way{ background:#fff }
 html[data-event="engagement"] .way-ic{ background:var(--blush-200) }
-html[data-event="engagement"] .hero-card{ animation:bob 4.5s ease-in-out infinite }
+html[data-event="engagement"] .hero-card{ animation:bob 4.5s ease-in-out infinite; width:min(84vw, 58svh, 460px) }
+/* the engagement pictures are photos/paintings (about 4:5), not framed tarot-style cards:
+   a 4:5 card, no gold patches, and the date on a small pill instead */
+html[data-event="engagement"] .tilt{ aspect-ratio:4/5 }
+html[data-event="engagement"] .side img{ object-fit:cover }
+html[data-event="engagement"] .foil{ opacity:.4 }
+html[data-event="engagement"] .plate.pt{ display:none }
+html[data-event="engagement"] .plate.pb{ left:50%; right:auto; top:auto; bottom:4.5%; height:auto; transform:translateX(-50%);
+  padding:.4em 1.1em; border-radius:999px; white-space:nowrap; font-size:3.8cqw; font-weight:600; color:var(--ink-900);
+  background:rgba(255,250,246,.9); box-shadow:0 4px 14px -4px rgba(43,23,64,.35) }
 @keyframes bob{ 0%,100%{ transform:translateY(0) rotate(-1deg) } 50%{ transform:translateY(-8px) rotate(1deg) } }
 html[data-event="engagement"] .cue{ color:var(--rose-600) }
 html[data-event="engagement"] #rsvpPill{ background:var(--rose-600) }

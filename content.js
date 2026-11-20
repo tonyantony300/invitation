@@ -355,6 +355,7 @@ window.CONTENT.versions = {
        answers to its own "Engagement RSVPs" tab. Add rsvpEndpoint: "…" here only
        if you want a completely separate form backend. */
     rsvpTravel: false,         /* no "when will you arrive / where will you stay" questions */
+    music: "assets/audio/rewrite-the-stars.mp3",   /* the wedding site keeps the generated piano piece */
 
     /* whenKey (optional) shows that label instead of a clock time, e.g. "After the engagement" */
     events: [

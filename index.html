@@ -29,14 +29,16 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 
-<link rel="preload" as="image" href="assets/cards/lovers-2-768.webp"
-      imagesrcset="assets/cards/lovers-2-480.webp 480w, assets/cards/lovers-2-768.webp 768w, assets/cards/lovers-2-1024.webp 1024w"
-      imagesizes="(min-width:768px) 420px, 78vw" fetchpriority="high">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=IM+Fell+English+SC&family=Monsieur+La+Doulaise&family=Noto+Serif+Malayalam:wght@400;500;600&display=swap" rel="stylesheet">
 <script>/* pick the version before first paint so the theme never flashes (see content.js → versions) */
 (function(){ var q = new URLSearchParams(location.search), v = q.get("event") || q.get("e") || (q.has("engagement") ? "engagement" : "");
+  /* preload this version's front picture of the hero card */
+  var c = "assets/cards/" + (v === "engagement" ? "engaged-1" : "lovers-2"), p = document.createElement("link");
+  p.rel = "preload"; p.as = "image"; p.href = c + "-768.webp"; p.setAttribute("fetchpriority", "high");
+  p.setAttribute("imagesrcset", c + "-480.webp 480w, " + c + "-768.webp 768w, " + c + "-1024.webp 1024w");
+  p.setAttribute("imagesizes", "(min-width:768px) 420px, 78vw");   /* must match the card <img> sizes */ document.head.appendChild(p);
   if (v !== "engagement") return;
   document.documentElement.setAttribute("data-event", "engagement");
   var l = document.createElement("link"); l.rel = "stylesheet";
@@ -104,6 +106,19 @@
           </div>
         </div>
       </div>
+      <script>/* engagement site: its own two pictures on the card (front: watercolour, back: "Days like this").
+                 Runs before first paint so the wedding card never flashes. */
+      (function(){
+        if (document.documentElement.getAttribute("data-event") !== "engagement") return;
+        var pics = document.querySelectorAll("#heroCard picture");
+        [["engaged-1", 1121, "Watercolour painting of Tony and Maria standing arm in arm on a hill road, little hearts drawn above them"],
+         ["engaged-2", 1266, "Photo of Tony and Maria smiling together on a hilltop at golden hour, with hand-drawn words: Days like this, Just us"]
+        ].forEach(function(p, i){
+          var b = "assets/cards/" + p[0], s = pics[i].querySelector("source"), im = pics[i].querySelector("img");
+          s.srcset = b + "-480.webp 480w, " + b + "-768.webp 768w, " + b + "-1024.webp 1024w";
+          im.src = b + ".jpg"; im.width = 1024; im.height = p[1]; im.alt = p[2];
+        });
+      })();</script>
       <a class="cue h-in" href="#invite"><span data-t="scrollCue">You are invited</span><i></i></a>
     </div>
   </section>
