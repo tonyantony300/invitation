@@ -508,21 +508,11 @@ var hero = $("#hero"), tilt = $("#tilt"), turn = $("#turn"), heroCard = $("#hero
 var tgt = { x:0, y:0, turn:0 }, cur = { x:0, y:0, turn:0 }, input = false, heroVisible = true, base = null, tiltOn = false;
 if (reduced) hero.classList.add("static");
 var ease = function(q){ return q < .5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2; };
-/* until the guest scrolls, the card turns over and back by itself:
-   2.5 s front · 1.5 s turn · 3.5 s back · 1.5 s turn back, repeating */
-var autoTurn = !reduced, autoStart = null;
-function autoAngle(now){
-  if (autoStart == null) autoStart = now;
-  var s = ((now - autoStart) / 1000) % 9;
-  return s < 2.5 ? 0 : s < 4 ? ease((s - 2.5) / 1.5) * 180 : s < 7.5 ? 180 : (1 - ease((s - 7.5) / 1.5)) * 180;
-}
 /* scroll progress through the tall hero → 0…180° turn (front picture → back picture) */
 function heroOnScroll(){
   if (reduced) return;
   var span = hero.offsetHeight - innerHeight;
   var p = span > 0 ? Math.max(0, Math.min(1, -hero.getBoundingClientRect().top / span)) : 0;
-  if (autoTurn && p < .02) return;                                 /* still at the top: keep turning by itself */
-  autoTurn = false;                                                /* the guest scrolled: scroll drives the card from now on */
   var q = Math.max(0, Math.min(1, (p - .08) / .8));               /* hold briefly, turn, settle */
   tgt.turn = ease(q) * 180;
   hero.classList.toggle("turned", p > .04);
@@ -549,7 +539,6 @@ function startTilt(){
   (function loop(now){
     requestAnimationFrame(loop);
     if (!heroVisible) return;
-    if (autoTurn) tgt.turn = autoAngle(now);
     var x = tgt.x, y = tgt.y;
     if (!input){ x = Math.sin(now / 2600) * 3; y = Math.cos(now / 3300) * 4.5; }
     cur.x += (x - cur.x) * .08; cur.y += (y - cur.y) * .08; cur.turn += (tgt.turn - cur.turn) * .12;
